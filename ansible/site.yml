@@ -1,0 +1,110 @@
+---
+- name: Install Nginx, Java 21, and Maven
+  hosts: webservers
+  become: true
+  gather_facts: true
+  vars:
+    tool_arch: "{{ 'amd64' if ansible_architecture == 'x86_64' else 'arm64' }}"
+    tfsec_version: v1.28.1
+
+  tasks:
+    - name: Verify supported Linux architecture
+      ansible.builtin.assert:
+        that:
+          - ansible_architecture in ['x86_64', 'aarch64']
+        fail_msg: "Terraform tooling downloads support x86_64 and aarch64 Linux hosts."
+
+    - name: Install packages required for HTTPS repositories
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - gpg
+          - unzip
+        state: present
+        update_cache: true
+
+    - name: Download Adoptium repository signing key
+      ansible.builtin.get_url:
+        url: https://packages.adoptium.net/artifactory/api/gpg/key/public
+        dest: /usr/share/keyrings/adoptium.asc
+        mode: "0644"
+
+    - name: Add Adoptium apt repository
+      ansible.builtin.apt_repository:
+        repo: >-
+          deb [signed-by=/usr/share/keyrings/adoptium.asc]
+          https://packages.adoptium.net/artifactory/deb
+          {{ ansible_distribution_release }} main
+        filename: adoptium
+        state: present
+        update_cache: true
+
+    - name: Download HashiCorp repository signing key
+      ansible.builtin.get_url:
+        url: https://apt.releases.hashicorp.com/gpg
+        dest: /usr/share/keyrings/hashicorp.asc
+        mode: "0644"
+
+    - name: Add HashiCorp apt repository
+      ansible.builtin.apt_repository:
+        repo: >-
+          deb [signed-by=/usr/share/keyrings/hashicorp.asc]
+          https://apt.releases.hashicorp.com
+          {{ ansible_distribution_release }} main
+        filename: hashicorp
+        state: present
+        update_cache: true
+
+    - name: Install Nginx, Temurin JDK 21, Maven, and Terraform
+      ansible.builtin.apt:
+        name:
+          - nginx
+          - temurin-21-jdk
+          - maven
+          - terraform
+        state: present
+
+    - name: Download TFLint archive
+      ansible.builtin.get_url:
+        url: "https://github.com/terraform-linters/tflint/releases/latest/download/tflint_linux_{{ tool_arch }}.zip"
+        dest: /tmp/tflint.zip
+        mode: "0644"
+
+    - name: Create TFLint extraction directory
+      ansible.builtin.file:
+        path: /tmp/tflint
+        state: directory
+        mode: "0755"
+
+    - name: Extract TFLint
+      ansible.builtin.unarchive:
+        src: /tmp/tflint.zip
+        dest: /tmp/tflint
+        remote_src: true
+
+    - name: Install TFLint
+      ansible.builtin.copy:
+        src: /tmp/tflint/tflint
+        dest: /usr/local/bin/tflint
+        remote_src: true
+        mode: "0755"
+
+    - name: Install tfsec
+      ansible.builtin.get_url:
+        url: "https://github.com/aquasecurity/tfsec/releases/download/{{ tfsec_version }}/tfsec-linux-{{ tool_arch }}"
+        dest: /usr/local/bin/tfsec
+        mode: "0755"
+
+    - name: Remove temporary TFLint files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /tmp/tflint.zip
+        - /tmp/tflint
+
+    - name: Enable and start Nginx
+      ansible.builtin.service:
+        name: nginx
+        enabled: true
+        state: started

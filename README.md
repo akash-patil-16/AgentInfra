@@ -30,3 +30,65 @@ tflint : curl -fL https://github.com/terraform-linters/tflint/releases/latest/do
 tfsec : curl -fL https://github.com/aquasecurity/tfsec/releases/download/v1.28.1/tfsec-linux-amd64 -o /tmp/tfsec && sudo install -m 0755 /tmp/tfsec /usr/local/bin/tfsec && rm -f /tmp/tfsec && tfsec --version
 
 terraform : curl -fL https://releases.hashicorp.com/terraform/1.13.3/terraform_1.13.3_linux_amd64.zip -o /tmp/terraform.zip && sudo apt-get install -y unzip && unzip -o /tmp/terraform.zip -d /tmp/terraform && sudo install -m 0755 /tmp/terraform/terraform /usr/local/bin/terraform && rm -rf /tmp/terraform /tmp/terraform.zip && terraform --version
+
+## Ansible
+
+The playbook in [ansible/site.yml](ansible/site.yml) configures Ubuntu/Debian Linux hosts. It installs Nginx, Eclipse Temurin JDK 21, Maven, Terraform, TFLint, and tfsec, then enables and starts the Nginx service. Terraform is installed from HashiCorp's apt repository, TFLint from its latest Linux release, and tfsec v1.28.1.
+
+### Prerequisites
+
+- Run Ansible from Linux or WSL. Native Windows PowerShell is not supported as the Ansible control node for this playbook.
+- Install Ansible on the control node. On Ubuntu/WSL, run `sudo apt update && sudo apt install -y ansible`.
+- Ensure each target has Python 3 and SSH access. The remote account must be able to use `sudo` because the playbook uses privilege escalation.
+
+### Inventory
+
+Edit [ansible/inventory.ini](ansible/inventory.ini) before running the playbook. Replace the example VM address with the VM's reachable IP address and set the correct SSH username. Configure SSH key access through your SSH agent or local SSH configuration; do not put passwords or private keys in the inventory.
+
+The `local` group runs tasks on the Ansible control host, which must itself be Linux/WSL. The `remote_vms` group contains SSH-managed Linux VMs. Both groups are children of `webservers`, the group targeted by the playbook.
+
+### Run the Playbook
+
+From the repository root in Linux/WSL, verify remote connectivity and check playbook syntax:
+
+```bash
+ansible -i ansible/inventory.ini remote_vms -m ping
+ansible-playbook --syntax-check -i ansible/inventory.ini ansible/site.yml
+```
+
+Run against the remote VM group:
+
+```bash
+ansible-playbook -i ansible/inventory.ini ansible/site.yml --limit remote_vms
+```
+
+Verify the installed Terraform security tools on the managed hosts:
+
+```bash
+ansible webservers -i ansible/inventory.ini -m command -a 'terraform --version'
+ansible webservers -i ansible/inventory.ini -m command -a 'tflint --version'
+ansible webservers -i ansible/inventory.ini -m command -a 'tfsec --version'
+```
+
+Run against the local Linux/WSL host instead:
+
+```bash
+ansible-playbook -i ansible/inventory.ini ansible/site.yml --limit local
+```
+
+Without `--limit`, Ansible runs the play against both inventory groups. Add `--ask-become-pass` if the target requires a password for `sudo`.
+
+### Copy Ansible to the VM
+
+On pushes to `main`, the Terraform GitHub Actions workflow runs Terraform Apply and then copies the repository's `ansible/` directory to `/opt/ansible` on the VM using Azure VM Run Command. This transfers the playbook and inventory; it does not run the Ansible playbook on the VM. The workflow currently uses resource group `rg-apatil` and VM `apatil-agent-vm`, so update those values in `.github/workflows/terraform.yml` if the Terraform names change. The Azure identity used by the workflow needs permission to invoke VM Run Command on that VM.
+
+
+check connection:
+
+    -- ansible webservers -i invertory -m ping -k
+
+
+    vi ansible.cfg
+    [defaults]
+    inventory = ./inventory.ini
+    host_key_checking = False
