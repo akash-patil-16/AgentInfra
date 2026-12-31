@@ -80,7 +80,7 @@ Without `--limit`, Ansible runs the play against both inventory groups. Add `--a
 
 ### Copy Ansible to the VM
 
-On pushes to `main`, the Terraform GitHub Actions workflow runs Terraform Apply and then copies the repository's `ansible/` directory to `/opt/ansible` on the VM using Azure VM Run Command. This transfers the playbook and inventory; it does not run the Ansible playbook on the VM. The workflow currently uses resource group `rg-apatil` and VM `apatil-agent-vm`, so update those values in `.github/workflows/terraform.yml` if the Terraform names change. The Azure identity used by the workflow needs permission to invoke VM Run Command on that VM.
+After the `Terraform Azure` workflow completes successfully on `main`, the separate [Ansible Deploy workflow](.github/workflows/ansible-deploy.yml) checks out the same commit and copies the repository's `ansible/` directory to `/opt/ansible` on the VM using Azure VM Run Command. This transfers the playbook and inventory; it does not run the Ansible playbook on the VM. The workflow currently uses resource group `rg-apatil` and VM `apatil-agent-vm`, so update those values in `.github/workflows/ansible-deploy.yml` if the Terraform names change. The Azure identity used by the workflow needs permission to invoke VM Run Command on that VM.
 
 
 check connection:

@@ -1,0 +1,49 @@
+name: Ansible Deploy
+
+on:
+  workflow_run:
+    workflows:
+      - Terraform Azure
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy-ansible:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Terraform run commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Copy Ansible files to VM
+        env:
+          VM_RESOURCE_GROUP: rg-apatil
+          VM_NAME: apatil-agent-vm
+        run: |
+          set -euo pipefail
+          archive_b64="$(tar -czf - ansible | base64 -w 0)"
+          remote_script="set -eu; mkdir -p /opt; printf '%s' '${archive_b64}' | base64 -d | tar -xz -C /opt"
+          az vm run-command invoke \
+            --resource-group "$VM_RESOURCE_GROUP" \
+            --name "$VM_NAME" \
+            --command-id RunShellScript \
+            --scripts "$remote_script" \
+            --output none
