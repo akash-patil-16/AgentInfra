@@ -1,0 +1,225 @@
+---
+- name: Install and verify the Azure DevOps self-hosted agent
+  hosts: azure_agent
+  become: false
+  gather_facts: true
+
+  tasks:
+    - name: Verify the supported operating system and architecture
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == "Ubuntu"
+          - ansible_facts.architecture == "x86_64"
+        fail_msg: "This playbook supports Ubuntu Linux x86_64 only."
+
+    - name: Install agent runtime packages
+      become: true
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - git
+          - gzip
+          - tar
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create the agent download directory
+      ansible.builtin.file:
+        path: "{{ agent_download_dir }}"
+        state: directory
+        owner: "{{ ansible_facts.user_id }}"
+        group: "{{ ansible_facts.user_gid }}"
+        mode: "0750"
+
+    - name: Create the agent installation directory
+      ansible.builtin.file:
+        path: "{{ agent_directory }}"
+        state: directory
+        owner: "{{ ansible_facts.user_id }}"
+        group: "{{ ansible_facts.user_gid }}"
+        mode: "0750"
+
+    - name: Download the Azure Pipelines agent archive
+      ansible.builtin.get_url:
+        url: "{{ agent_download_url }}"
+        dest: "{{ agent_download_dir }}/{{ agent_archive_name }}"
+        owner: "{{ ansible_facts.user_id }}"
+        group: "{{ ansible_facts.user_gid }}"
+        mode: "0600"
+
+    - name: Extract the Azure Pipelines agent
+      ansible.builtin.unarchive:
+        src: "{{ agent_download_dir }}/{{ agent_archive_name }}"
+        dest: "{{ agent_directory }}"
+        remote_src: true
+        creates: "{{ agent_directory }}/config.sh"
+
+    - name: Restrict agent files to the login user
+      ansible.builtin.command:
+        argv:
+          - chmod
+          - -R
+          - go-rwx
+          - "{{ agent_directory }}"
+      changed_when: false
+
+    - name: Install native dependencies required by the agent release
+      become: true
+      ansible.builtin.command:
+        argv:
+          - ./bin/installdependencies.sh
+      args:
+        chdir: "{{ agent_directory }}"
+      changed_when: false
+
+    - name: Check whether the agent is already configured
+      ansible.builtin.stat:
+        path: "{{ agent_directory }}/.agent"
+      register: agent_configuration
+
+    - name: Require a PAT when the agent has not been configured
+      ansible.builtin.assert:
+        that:
+          - ado_agent_pat is defined
+          - ado_agent_pat | length > 0
+        fail_msg: "The encrypted Ansible Vault file does not contain ado_agent_pat."
+      when: not agent_configuration.stat.exists
+      no_log: true
+
+    - name: Configure the Azure DevOps agent unattended
+      ansible.builtin.command:
+        argv:
+          - ./config.sh
+          - --unattended
+          - --url
+          - "{{ ado_server_url }}"
+          - --auth
+          - pat
+          - --token
+          - "{{ ado_agent_pat }}"
+          - --pool
+          - "{{ ado_agent_pool }}"
+          - --agent
+          - "{{ ado_agent_name }}"
+          - --acceptTeeEula
+          - --work
+          - _work
+      args:
+        chdir: "{{ agent_directory }}"
+      when: not agent_configuration.stat.exists
+      no_log: true
+
+    - name: Secure agent registration files
+      ansible.builtin.file:
+        path: "{{ agent_directory }}/{{ item }}"
+        owner: "{{ ansible_facts.user_id }}"
+        group: "{{ ansible_facts.user_gid }}"
+        mode: "0600"
+        state: file
+      loop:
+        - .agent
+        - .credentials
+        - .credentials_rsaparams
+      when: not agent_configuration.stat.exists
+
+    - name: Install the agent service for the login user
+      become: true
+      ansible.builtin.command:
+        argv:
+          - ./svc.sh
+          - install
+          - "{{ ansible_facts.user_id }}"
+      args:
+        chdir: "{{ agent_directory }}"
+        creates: "{{ agent_service_path }}"
+
+    - name: Start the agent service
+      become: true
+      ansible.builtin.command:
+        argv:
+          - ./svc.sh
+          - start
+      args:
+        chdir: "{{ agent_directory }}"
+      changed_when: false
+
+    - name: Enable the agent service at boot and ensure it is started
+      become: true
+      ansible.builtin.systemd_service:
+        name: "{{ agent_service_name }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Verify svc.sh reports the service as healthy
+      become: true
+      ansible.builtin.command:
+        argv:
+          - ./svc.sh
+          - status
+      args:
+        chdir: "{{ agent_directory }}"
+      register: agent_service_status
+      changed_when: false
+      failed_when: agent_service_status.rc != 0
+
+    - name: Look up the configured Azure DevOps agent pool
+      ansible.builtin.uri:
+        url: "{{ ado_server_url }}/_apis/distributedtask/pools?poolName={{ ado_agent_pool | urlencode }}&api-version=7.1"
+        method: GET
+        url_username: ""
+        url_password: "{{ ado_agent_pat }}"
+        force_basic_auth: true
+        headers:
+          Accept: application/json
+        return_content: true
+        status_code: 200
+      register: agent_pool_lookup
+      no_log: true
+
+    - name: Confirm the requested pool exists
+      ansible.builtin.assert:
+        that:
+          - >-
+            (agent_pool_lookup.json.value | default([])
+            | selectattr('name', 'equalto', ado_agent_pool) | list | length) == 1
+        fail_msg: "Azure DevOps did not return the configured agent pool."
+      no_log: true
+
+    - name: Set the Azure DevOps pool ID
+      ansible.builtin.set_fact:
+        ado_agent_pool_id: >-
+          {{ (agent_pool_lookup.json.value
+              | selectattr('name', 'equalto', ado_agent_pool)
+              | map(attribute='id') | first) | int }}
+
+    - name: Wait for the named agent to be online in the requested pool
+      ansible.builtin.uri:
+        url: "{{ ado_server_url }}/_apis/distributedtask/pools/{{ ado_agent_pool_id }}/agents?agentName={{ ado_agent_name | urlencode }}&api-version=7.1"
+        method: GET
+        url_username: ""
+        url_password: "{{ ado_agent_pat }}"
+        force_basic_auth: true
+        headers:
+          Accept: application/json
+        return_content: true
+        status_code: 200
+      register: agent_online_lookup
+      retries: 18
+      delay: 10
+      until: >-
+        (agent_online_lookup.json.value | default([])
+        | selectattr('name', 'equalto', ado_agent_name)
+        | selectattr('status', 'equalto', 'online') | list | length) > 0
+      no_log: true
+
+    - name: Report successful setup
+      ansible.builtin.debug:
+        msg:
+          - "AZURE DEVOPS AGENT SETUP SUCCESSFUL"
+          - "Agent: {{ ado_agent_name }}"
+          - "Pool: {{ ado_agent_pool }}"
+          - "Azure DevOps status: Online"
+          - "Service: {{ agent_service_name }} (active and enabled)"

@@ -1,35 +1,57 @@
 OIDC url : repo:akash-patil-16@216741034/AgentInfra@1404001833:ref:refs/heads/main
 
-mkdir -p ~/Downloads && cd ~/Downloads && curl -fL https://download.agent.dev.azure.com/agent/5.280.0/vsts-agent-linux-x64-5.280.0.tar.gz -o vsts-agent-linux-x64-5.280.0.tar.gz
+## Terraform Security Tools
 
-mkdir -p ~/myagent && cd ~/myagent
-tar xzf ~/Downloads/vsts-agent-linux-x64-5.280.0.tar.gz
-./config.sh
+Install Terraform, TFLint, and tfsec for infrastructure as code security scanning.
 
-~/myagent$ ./config.sh
+### Install Script
 
-~/myagent$ ./run.sh
+Run this command to install all three tools:
 
-Enter server URL > https://dev.azure.com/aakashpatil302ap0789
-Enter authentication type > PAT
-Enter personal access token > 1FH1uBT41RwRlO4BYCt8ucKfA3VX9HyBWOc4fYAbHUwR7NnZT1fNJQQJ99CKACAAAAAnWSw0AAASAZDO2yLx
-Enter agent pool > apatil-pool
-Enter agent name > apatil
+```bash
+curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg && \
+echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list >/dev/null && \
+sudo apt-get update && sudo apt-get install -y terraform && \
+curl -s https://raw.githubusercontent.com/terraform-linters/tflint/master/install_linux.sh | bash && \
+curl -sSfL https://raw.githubusercontent.com/aquasecurity/tfsec/master/scripts/install_linux.sh | bash
+```
 
-cd ~/myagent
-sudo ./svc.sh install
-sudo ./svc.sh start
-sudo ./svc.sh status
+Verify the installations:
 
+```bash
+terraform --version
+tflint --version
+tfsec --version
+```
 
-sudo apt-get update && sudo apt-get install -y gnupg curl software-properties-common && curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp-archive-keyring.gpg && echo "deb [signed-by=/usr/share/keyrings/hashicorp-archive-keyring.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list >/dev/null && sudo apt-get update && sudo apt-get install -y terraform && curl -s https://raw.githubusercontent.com/terraform-linters/tflint/master/install_linux.sh | bash && curl -sSfL https://raw.githubusercontent.com/aquasecurity/tfsec/master/scripts/install_linux.sh | bash && terraform --version && tflint --version && tfsec --version
+### Manual Install (if needed)
 
+If the script fails, install each tool manually:
 
-tflint : curl -fL https://github.com/terraform-linters/tflint/releases/latest/download/tflint_linux_amd64.zip -o /tmp/tflint.zip && sudo apt-get install -y unzip && unzip -o /tmp/tflint.zip -d /tmp/tflint && sudo install -m 0755 /tmp/tflint/tflint /usr/local/bin/tflint && rm -rf /tmp/tflint /tmp/tflint.zip && tflint --version
+- **TFLint**: 
+  ```bash
+  curl -fL https://github.com/terraform-linters/tflint/releases/latest/download/tflint_linux_amd64.zip -o /tmp/tflint.zip && \
+  sudo apt-get install -y unzip && \
+  unzip -o /tmp/tflint.zip -d /tmp/tflint && \
+  sudo install -m 0755 /tmp/tflint/tflint /usr/local/bin/tflint && \
+  rm -rf /tmp/tflint /tmp/tflint.zip
+  ```
 
-tfsec : curl -fL https://github.com/aquasecurity/tfsec/releases/download/v1.28.1/tfsec-linux-amd64 -o /tmp/tfsec && sudo install -m 0755 /tmp/tfsec /usr/local/bin/tfsec && rm -f /tmp/tfsec && tfsec --version
+- **tfsec**: 
+  ```bash
+  curl -fL https://github.com/aquasecurity/tfsec/releases/download/v1.28.1/tfsec-linux-amd64 -o /tmp/tfsec && \
+  sudo install -m 0755 /tmp/tfsec /usr/local/bin/tfsec && \
+  rm -f /tmp/tfsec
+  ```
 
-terraform : curl -fL https://releases.hashicorp.com/terraform/1.13.3/terraform_1.13.3_linux_amd64.zip -o /tmp/terraform.zip && sudo apt-get install -y unzip && unzip -o /tmp/terraform.zip -d /tmp/terraform && sudo install -m 0755 /tmp/terraform/terraform /usr/local/bin/terraform && rm -rf /tmp/terraform /tmp/terraform.zip && terraform --version
+- **Terraform**: 
+  ```bash
+  curl -fL https://releases.hashicorp.com/terraform/1.13.3/terraform_1.13.3_linux_amd64.zip -o /tmp/terraform.zip && \
+  sudo apt-get install -y unzip && \
+  unzip -o /tmp/terraform.zip -d /tmp/terraform && \
+  sudo install -m 0755 /tmp/terraform/terraform /usr/local/bin/terraform && \
+  rm -rf /tmp/terraform /tmp/terraform.zip
+  ```
 
 ## Ansible
 
@@ -92,3 +114,72 @@ check connection:
     [defaults]
     inventory = ./inventory.ini
     host_key_checking = False
+
+## Azure DevOps Self-Hosted Agent
+
+`ansible/playbook.yml` installs Azure Pipelines Agent 5.280.0 on Ubuntu Linux x64, extracts it under the SSH user's `~/myagent`, configures pool `apatil-pool` and agent `apatil` unattended, and enables the systemd service. The PAT is not stored in the playbook or inventory. The credential-bearing task uses `no_log`; the PAT is supplied by the controller environment or an encrypted Vault file. Configure the target once in `[ado_agents]` in `ansible/inventory.ini` by replacing the example host address and SSH username. The remote account must have passwordless sudo for a fully non-interactive run.
+
+### Requirements
+
+- Ansible on the control node. On Windows, use WSL or another Linux control node; Ansible is not supported as a native Windows control node.
+- SSH access and Python 3 on the Ubuntu x64 target.
+- Azure DevOps permissions to register agents in `apatil-pool`; the PAT needs Agent Pools (read, manage) scope.
+
+No third-party Ansible collections are required; the playbook uses `ansible.builtin` modules.
+
+### PAT with Ansible Vault
+
+Create a local Vault password file outside source control and restrict its permissions:
+
+```bash
+mkdir -p ~/.config/ansible
+read -s -p 'Vault password: ' vault_password; printf '\n'; printf '%s' "$vault_password" > ~/.config/ansible/vault-password
+unset vault_password
+chmod 600 ~/.config/ansible/vault-password
+```
+
+Create the parent directory first:
+
+```bash
+mkdir -p ansible/group_vars/ado_agents
+```
+
+Create `ansible/group_vars/ado_agents/vault.yml` with this YAML content, replacing the placeholder with the newly rotated PAT:
+
+```yaml
+ado_agent_pat: "REPLACE_WITH_NEW_PAT"
+```
+
+Encrypt it with:
+
+```bash
+ansible-vault encrypt --vault-password-file ~/.config/ansible/vault-password ansible/group_vars/ado_agents/vault.yml
+```
+
+The plaintext file path and local Vault password path are ignored by Git. Keep the Vault password file outside the repository and back it up securely.
+
+Alternatively, set `ADO_AGENT_PAT` in the control-node environment; the playbook reads it without printing it. Avoid putting the PAT literal in shell history or passing it as a command-line extra variable.
+
+### Run
+
+With the encrypted Vault file and Vault password file prepared, this single command runs unattended (the target must permit passwordless sudo):
+
+```bash
+ansible-playbook -i ansible/inventory.ini ansible/playbook.yml --limit ado_agents --extra-vars @ansible/group_vars/ado_agents/vault.yml --vault-password-file ~/.config/ansible/vault-password
+```
+
+Or, with `ADO_AGENT_PAT` already exported in the control-node environment:
+
+```bash
+ansible-playbook -i ansible/inventory.ini ansible/playbook.yml --limit ado_agents
+```
+
+Check syntax before the first run with `ansible-playbook --syntax-check -i ansible/inventory.ini ansible/playbook.yml`.
+
+### Verify
+
+The playbook finishes only when `svc.sh status` reports success. On the target, run `systemctl status vsts.agent.aakashpatil302ap0789.apatil.service` and confirm it is active and enabled. In Azure DevOps, open **Organization settings > Agent pools > apatil-pool > Agents** and confirm `apatil` is **Online**. A pipeline using that pool should then be able to request the agent.
+
+### Deploy from GitHub Actions
+
+Run the manual [Azure DevOps Agent Deploy workflow](.github/workflows/azure-agent-deploy.yml). It copies `setup-azure-agent.sh` to `apatil-agent-vm` in resource group `rg-apatil` using Azure VM Run Command and executes it as `akashadmin`. Configure repository secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, and `ADO_AGENT_PAT`. The Azure federated identity needs permission to invoke Run Command on the VM. The PAT is passed from the GitHub secret without being printed; the bootstrap stores it on the VM in Ansible Vault.
