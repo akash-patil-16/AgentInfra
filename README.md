@@ -178,8 +178,8 @@ Check syntax before the first run with `ansible-playbook --syntax-check -i ansib
 
 ### Verify
 
-The playbook finishes only when `svc.sh status` reports success. On the target, run `systemctl status vsts.agent.aakashpatil302ap0789.apatil.service` and confirm it is active and enabled. In Azure DevOps, open **Organization settings > Agent pools > apatil-pool > Agents** and confirm `apatil` is **Online**. A pipeline using that pool should then be able to request the agent.
+The playbook finishes only when `svc.sh status` reports success. The systemd unit is named from the organization in `ADO_SERVER_URL`; confirm that unit is active and enabled. In Azure DevOps, open **Organization settings > Agent pools > apatil-pool > Agents** and confirm `apatil` is **Online**. A pipeline using that pool should then be able to request the agent.
 
 ### Deploy from GitHub Actions
 
-Run the manual [Azure DevOps Agent Deploy workflow](.github/workflows/azure-agent-deploy.yml). It copies `setup-azure-agent.sh` to `apatil-agent-vm` in resource group `rg-apatil` using Azure VM Run Command and executes it as `akashadmin`. Configure repository secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, and `ADO_AGENT_PAT`. The Azure federated identity needs permission to invoke Run Command on the VM. The PAT is passed from the GitHub secret without being printed; the bootstrap stores it on the VM in Ansible Vault.
+Run the manual [Azure DevOps Agent Deploy workflow](.github/workflows/azure-agent-deploy.yml). It copies `setup-azure-agent.sh` to `apatil-agent-vm` in resource group `rg-apatil` using Azure VM Run Command and executes it as `akashadmin`. Configure repository secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `ADO_AGENT_PAT`, and `ADO_SERVER_URL` (the full Azure DevOps organization URL). The Azure federated identity needs permission to invoke Run Command on the VM. The PAT and URL are passed without being printed and stored on the VM in Ansible Vault.

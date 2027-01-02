@@ -4,8 +4,7 @@ agent_archive_name: "vsts-agent-linux-x64-{{ agent_version }}.tar.gz"
 agent_download_url: "https://download.agent.dev.azure.com/agent/{{ agent_version }}/{{ agent_archive_name }}"
 agent_download_dir: "{{ ansible_facts.user_dir }}/Downloads"
 agent_directory: "{{ ansible_facts.user_dir }}/myagent"
-ado_server_url: "https://dev.azure.com/aakashpatil302ap0789"
-ado_organization: aakashpatil302ap0789
+ado_organization: "{{ ado_server_url.rstrip('/').split('/')[-1] }}"
 ado_agent_pool: apatil-pool
 ado_agent_name: apatil
 agent_service_name: "vsts.agent.{{ ado_organization }}.{{ ado_agent_name }}.service"
